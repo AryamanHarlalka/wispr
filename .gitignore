@@ -35,3 +35,8 @@ build/
 # Local daemon snapshots and personal bench experiments (stay on this machine)
 wispr/*.pre-*
 bench/ab_cloud.py
+
+# Local secrets and system files
+.env.*.local
+node_modules/
+!.env.example
