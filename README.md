@@ -15,8 +15,8 @@ hardware, so there's no subscription, no per-word cost, and nothing to trust.
 You need a Mac. Everything else the installer handles.
 
 ```bash
-git clone https://github.com/your-username/wispr.git ~/code/wispr
-cd ~/code/wispr && ./install/install.sh
+git clone <this repository URL> wispr
+cd wispr && ./install/install.sh
 ```
 
 It takes about five minutes, most of it downloading the speech model. The
