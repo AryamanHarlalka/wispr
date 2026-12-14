@@ -3,7 +3,7 @@
 # Wispr installer — sets up Wispr as a background LaunchAgent.
 # After this runs, Wispr starts at login and needs no terminal, ever.
 #
-#   curl-free usage:  cd ~/code/wispr && ./install/install.sh
+#   curl-free usage:  cd wispr && ./install/install.sh
 #
 # Safe to re-run: it tears down the old agent before installing the new one.
 set -euo pipefail
