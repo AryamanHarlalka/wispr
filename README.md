@@ -253,6 +253,26 @@ doesn't. Measured rather than assumed: see [BENCHMARKS.md](BENCHMARKS.md).
 - ~1GB disk for the speech model
 - No internet needed to dictate — only for the optional cleanup pass
 
+## Assistant key and wake phrase (optional)
+
+Right Option (Fn on Apple keyboards) can send a take to a local assistant
+app instead of pasting it, and `[wake]` adds a hands-free wake phrase. Both
+stay off until you name the app in `~/.wispr/config.toml` (personal values
+live only there, never in this repo):
+
+```toml
+[assistant]
+name = "Assistant"                 # shown in the pill
+bundle_id = "com.example.overlay"  # notes go to <bundle_id>.listen / .hear / .cancel
+
+[wake]
+enabled = true
+phrases = ["hey assistant"]
+```
+
+`WISPR_ASSISTANT_KEY=0` turns the key off. Wake logs record word counts
+only; `touch ~/.wispr/wake-debug` to log heard text while debugging.
+
 ## Licence
 
 MIT — see [LICENSE](LICENSE).

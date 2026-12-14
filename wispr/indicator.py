@@ -45,7 +45,7 @@ import signal
 import threading
 import time
 
-from .config import WISPR_HOME, ensure_home
+from .config import WISPR_HOME, assistant_name, ensure_home
 
 STATE_FILE = WISPR_HOME / "state.json"
 
@@ -58,11 +58,11 @@ COLORS = {
     "cleaning": ((0x5a, 0xc8, 0xfa), "cleaning"),
     "pasted": ((0x32, 0xd7, 0x4b), "pasted"),
     "error": ((0xff, 0x5f, 0x57), "error"),
-    "coop": ((0xf5, 0xf3, 0xec), "sent to Coop"),
+    "assistant": ((0xf5, 0xf3, 0xec), "sent"),
 }
-# Coop key (2026-10-13): same pill, a lighter grey body, so Ary can tell at a
-# glance he is talking to Coop rather than dictating.
-PILL_BG_COOP = (0x3a, 0x3b, 0x40)
+# Assistant key (2026-10-13): same pill, a lighter grey body, so you can tell
+# at a glance you are talking to the assistant rather than dictating.
+PILL_BG_ASSISTANT = (0x3a, 0x3b, 0x40)
 IDLE_COLOR = (0x88, 0x88, 0x88)
 
 # --- capsule + waveform geometry ---
@@ -195,9 +195,9 @@ class Indicator:
         if not self._headless:
             self._q.put((state, detail))
 
-    def set_coop(self, on: bool) -> None:
-        """Tint the next takes for Coop (lighter grey) or dictation (black)."""
-        self._bg_target = PILL_BG_COOP if on else PILL_BG
+    def set_assistant(self, on: bool) -> None:
+        """Tint the next takes for the assistant (lighter grey) or dictation (black)."""
+        self._bg_target = PILL_BG_ASSISTANT if on else PILL_BG
 
     def hide(self) -> None:
         write_state("idle")
@@ -407,7 +407,7 @@ class Indicator:
                 x += BAR_PERIOD
             x += TEXT_GAP - BAR_PERIOD
         if self._text:
-            fg = self._color if self._state in ("pasted", "error", "coop") else TEXT_FG
+            fg = self._color if self._state in ("pasted", "error", "assistant") else TEXT_FG
             attrs = {NSFontAttributeName: self._font,
                      NSForegroundColorAttributeName: self._rgb(fg)}
             s = NSAttributedString.alloc().initWithString_attributes_(
@@ -431,8 +431,10 @@ class Indicator:
                 color, text = COLORS.get(state, (IDLE_COLOR, state))
                 if state == "listening" and not detail:
                     text = ""  # recording is waveform-only
-                elif state == "listening" and detail == "Coop":
-                    text = "Coop"  # the Coop key: waveform + its name
+                elif state == "listening" and detail == "assistant":
+                    text = assistant_name()  # the assistant key: waveform + its name
+                elif state == "assistant":
+                    text = f"sent to {assistant_name()}" + (f" · {detail}" if detail else "")
                 elif detail:
                     text = f"{text} · {detail}"
                 self._text = text
@@ -446,7 +448,7 @@ class Indicator:
                     self._color = color  # first show: no cross-fade from grey
                 self._visible = True
                 self._alpha_target = PILL_ALPHA
-                self._hide_at = now + PASTED_HOLD_S if state in ("pasted", "coop") else 0.0
+                self._hide_at = now + PASTED_HOLD_S if state in ("pasted", "assistant") else 0.0
         except queue.Empty:
             pass
 

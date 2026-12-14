@@ -9,7 +9,7 @@ from wispr.wake import Machine, WakeConfig, is_pause, is_resume, sound_key, stri
 
 
 def cfg(**kw):
-    c = WakeConfig(enabled=True, phrases=["hey coop", "hey koop"], followup_s=18.0,
+    c = WakeConfig(enabled=True, phrases=["hey kip", "hey kipp"], followup_s=18.0,
                    endpoint_s=0.9, max_s=30.0)
     for k, v in kw.items():
         setattr(c, k, v)
@@ -38,23 +38,23 @@ def run_capture(m, t0=100.0, speech_until=102.0):
 
 class TestTranscript(unittest.TestCase):
     def test_sound_key(self):
-        self.assertEqual(sound_key("Coop"), sound_key("koop"))
+        self.assertEqual(sound_key("Kip"), sound_key("kipp"))
         self.assertEqual(sound_key("coup"), sound_key("co-op"))
-        self.assertNotEqual(sound_key("Cooper"), sound_key("coop"))
-        self.assertNotEqual(sound_key("cool"), sound_key("coop"))
+        self.assertNotEqual(sound_key("Kipper"), sound_key("kip"))
+        self.assertNotEqual(sound_key("cool"), sound_key("kip"))
         self.assertNotEqual(sound_key("cop"), sound_key("cope") + "x")
 
     def test_strip_keeps_request(self):
         c = cfg()
-        self.assertEqual(strip_wake("Hey Coop, what's next?", c), (True, "What's next?"))
+        self.assertEqual(strip_wake("Hey Kip, what's next?", c), (True, "What's next?"))
         self.assertEqual(strip_wake("Hey, Koop. Add milk to my list.", c), (True, "Add milk to my list."))
-        self.assertEqual(strip_wake("Okay hey coop read my to-dos", c), (True, "Read my to-dos"))
-        self.assertEqual(strip_wake("Coop what time is it", c), (True, "What time is it"))
-        self.assertEqual(strip_wake("Hey Coop.", c), (True, ""))
+        self.assertEqual(strip_wake("Okay hey kip read my to-dos", c), (True, "Read my to-dos"))
+        self.assertEqual(strip_wake("Kip what time is it", c), (True, "What time is it"))
+        self.assertEqual(strip_wake("Hey Kip.", c), (True, ""))
 
     def test_strip_rejects_lookalikes(self):
         c = cfg()
-        for s in ["Hey Cooper, how are you?", "Hey, cool, let's go.", "Hey, could you pass the salt?",
+        for s in ["Hey Kipper, how are you?", "Hey, cool, let's go.", "Hey, could you pass the salt?",
                   "The cop stopped the car.", "I bought a coupe", "What time is it?"]:
             self.assertFalse(strip_wake(s, c)[0], s)
 
@@ -64,11 +64,11 @@ class TestTranscript(unittest.TestCase):
 
     def test_pause_resume_phrases(self):
         c = cfg()
-        self.assertTrue(is_pause("Coop, stop listening.", c))
+        self.assertTrue(is_pause("Kip, stop listening.", c))
         self.assertTrue(is_pause("Stop listening", c))
         self.assertFalse(is_pause("Stop listening to that podcast and play the next one", c))
-        self.assertTrue(is_resume("Coop, start listening", c))
-        self.assertEqual(c.resume_phrase, "coop start listening")
+        self.assertTrue(is_resume("Kip, start listening", c))
+        self.assertEqual(c.resume_phrase, "kip start listening")
 
     def test_config_defaults_off(self):
         self.assertFalse(WakeConfig().enabled)
@@ -91,11 +91,11 @@ class TestMachine(unittest.TestCase):
         m.heard(True, t)
         self.assertEqual(m.state, "answering")
         m.speaking_note(t + 1)
-        self.assertFalse(m.wants_vad())              # echo gate: Coop is talking
+        self.assertFalse(m.wants_vad())              # echo gate: the assistant is talking
         self.assertEqual(m.vad(True, t + 2), [])
         m.spoke(t + 5)
         self.assertEqual(m.state, "followup")
-        # echo tail: speech right after Coop stops is ignored
+        # echo tail: speech right after the assistant stops is ignored
         self.assertEqual(m.vad(True, t + 5.2), [])
         acts = m.vad(True, t + 6)
         self.assertEqual(kinds(acts), ["listen", "start"])
@@ -124,7 +124,7 @@ class TestMachine(unittest.TestCase):
     def test_bare_wake_waits_then_ends(self):
         m = Machine(cfg())
         m.keyword("wake", 10.0)
-        self.assertEqual(m.tick(14.0), [])            # pausing after "hey coop" is fine
+        self.assertEqual(m.tick(14.0), [])            # pausing after "hey kip" is fine
         self.assertEqual(m.tick(15.1), [("end", "wake")])
 
     def test_hard_cap(self):
@@ -151,7 +151,7 @@ class TestMachine(unittest.TestCase):
         m.state = "busy"
         self.assertEqual(m.keyword("wake", 1.0), [])
 
-    def test_barge_in_while_coop_speaks(self):
+    def test_barge_in_while_assistant_speaks(self):
         m = Machine(cfg())
         m.speaking_note(0.0)
         self.assertTrue(m.strict())
@@ -205,13 +205,13 @@ class TestMachine(unittest.TestCase):
         m = Machine(cfg())
         self.assertEqual(m.keyword("resume", 0.0), [])
 
-    def test_coop_key_resumes_and_takes_over(self):
+    def test_assistant_key_resumes_and_takes_over(self):
         m = Machine(cfg())
         m.pause(0.0)
-        m.coop_key(1.0)
+        m.assistant_key(1.0)
         self.assertFalse(m.paused)
         m.keyword("wake", 2.0)
-        self.assertEqual(m.coop_key(2.5), [("abort",)])
+        self.assertEqual(m.assistant_key(2.5), [("abort",)])
         self.assertEqual(m.state, "idle")
 
     def test_fallback_when_overlay_sends_no_notes(self):
@@ -232,7 +232,7 @@ class TestMachine(unittest.TestCase):
 class TestIntercept(unittest.TestCase):
     def test_intercept_without_listener_is_noop(self):
         wake._LISTENER = None
-        self.assertFalse(wake.intercept_hear("Coop, stop listening"))
+        self.assertFalse(wake.intercept_hear("Kip, stop listening"))
 
 
 if __name__ == "__main__":

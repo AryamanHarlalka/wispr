@@ -101,7 +101,16 @@ STYLE_BLOCKS = {
 
 
 def ensure_home() -> None:
-    WISPR_HOME.mkdir(parents=True, exist_ok=True)
+    # Owner-only: this folder holds transcripts (history.jsonl), recent
+    # recordings (audio/), logs and personal vocabulary. macOS home folders
+    # are world-readable by default, so other accounts on the Mac could
+    # otherwise read them.
+    WISPR_HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        if WISPR_HOME.stat().st_mode & 0o077:
+            WISPR_HOME.chmod(0o700)
+    except OSError:
+        pass
     modes = WISPR_HOME / "modes.toml"
     if not modes.exists():
         modes.write_text(DEFAULT_MODES)
@@ -340,7 +349,7 @@ def hotkey() -> str:
     if isinstance(v, str) and v.strip().lower() in ("fn", "globe"):
         return "fn"
     if isinstance(v, str) and v.strip().lower() in ("ctrl", "control", "left_ctrl", "left_control", "ctrl_l"):
-        return "left_ctrl"    # 2026-10-13, Mac mini: hold Left Control (Ary)
+        return "left_ctrl"    # 2026-10-13: hold Left Control
     if isinstance(v, str) and v.strip().lower() in ("right_ctrl", "right_control", "ctrl_r"):
         return "right_ctrl"
     return "right_option"
@@ -460,6 +469,26 @@ def revise_max_chars() -> int:
     exposure than the improvement is worth."""
     v = _float_knob("WISPR_REVISE_MAX_CHARS", "paste", "revise_max_chars", 1200)
     return int(v)
+
+
+def assistant_name() -> str:
+    """Display name of the local assistant the assistant key talks to
+    ([assistant] name in ~/.wispr/config.toml). Personal, so it lives only
+    in the user's config, never in this file."""
+    v = load_config().get("assistant", {}).get("name")
+    return v.strip() if isinstance(v, str) and v.strip() else "Assistant"
+
+
+def assistant_bundle() -> str:
+    """Bundle id of the local assistant overlay app that receives the
+    assistant key's notes: env WISPR_ASSISTANT_BUNDLE, else [assistant]
+    bundle_id in ~/.wispr/config.toml. Empty means no overlay is set up, so
+    the assistant key reports "not running" instead of guessing an app."""
+    env = os.environ.get("WISPR_ASSISTANT_BUNDLE", "").strip()
+    if env:
+        return env
+    v = load_config().get("assistant", {}).get("bundle_id")
+    return v.strip() if isinstance(v, str) and v.strip() else ""
 
 
 KEYCHAIN_SERVICE = "wispr-anthropic"

@@ -21,7 +21,7 @@ import numpy as np
 
 from . import (cleanup, cloud_stt, engine_stt, dictionary as dict_mod, history, learn as learn_mod,
                modes as modes_mod, stt, vocab as vocab_mod)
-from .config import (WISPR_HOME, cleanup_wait_s, ensure_home, learn_from_edits,
+from .config import (WISPR_HOME, assistant_bundle, assistant_name, cleanup_wait_s, ensure_home, learn_from_edits,
                      learn_from_llm, load_corrections, load_modes,
                      load_snippets, load_vocab, paste_instant, paste_revise,
                      clipboard_restore,
@@ -635,14 +635,14 @@ def _activate_target(target_app) -> bool:  # noqa: ANN001
         return False
 
 
-def coop_key_enabled() -> bool:
-    """Right Option (or Fn on Apple keyboards) talks to Coop; Control keeps
-    dictating. WISPR_COOP_KEY=0 turns it off."""
-    return os.environ.get("WISPR_COOP_KEY", "1").strip() not in ("0", "false", "off")
+def assistant_key_enabled() -> bool:
+    """Right Option (or Fn on Apple keyboards) talks to the local assistant;
+    Control keeps dictating. WISPR_ASSISTANT_KEY=0 turns it off."""
+    return os.environ.get("WISPR_ASSISTANT_KEY", "1").strip() not in ("0", "false", "off")
 
 
-def _coop_note(kind: str, text: str = "", source: str = "") -> bool:
-    """Tell the Coop overlay (com.aryaman.coop.overlay) what the Coop key is
+def _assistant_note(kind: str, text: str = "", source: str = "") -> bool:
+    """Tell the assistant overlay (bundle id from assistant_bundle()) what the assistant key is
     doing: listen / hear(text) / cancel. Returns False if the overlay is not
     running, so the pill can say so instead of the words vanishing.
     `source` ("wake") marks notes from the hands-free listener (wake.py)."""
@@ -656,17 +656,18 @@ def _coop_note(kind: str, text: str = "", source: str = "") -> bool:
     try:
         from AppKit import NSRunningApplication
         from Foundation import NSDistributedNotificationCenter
-        if not NSRunningApplication.runningApplicationsWithBundleIdentifier_(
-                "com.aryaman.coop.overlay"):
+        bundle = assistant_bundle()
+        if not bundle or not NSRunningApplication.runningApplicationsWithBundleIdentifier_(
+                bundle):
             return False
         NSDistributedNotificationCenter.defaultCenter() \
             .postNotificationName_object_userInfo_deliverImmediately_(
-                f"com.aryaman.coop.overlay.{kind}", None,
+                f"{bundle}.{kind}", None,
                 ({"text": text} if text else {}) | ({"source": source} if source else {})
                 or None, True)
         return True
     except Exception as e:
-        print(f"[wispr] coop note failed: {e.__class__.__name__}: {e}", flush=True)
+        print(f"[wispr] assistant note failed: {e.__class__.__name__}: {e}", flush=True)
         return False
 
 
@@ -1096,12 +1097,12 @@ class Daemon:
         self.snippets = load_snippets()
         self.corrections = load_corrections()
         self.dictionary = dict_mod.load_dictionary()
-        self._take_to_coop = bool(getattr(self, "_to_coop", False))
-        self.indicator.set_coop(self._take_to_coop)
-        if self._take_to_coop:
-            _coop_note("listen")
+        self._take_to_assistant = bool(getattr(self, "_to_assistant", False))
+        self.indicator.set_assistant(self._take_to_assistant)
+        if self._take_to_assistant:
+            _assistant_note("listen")
         self.indicator.set("listening",
-                           "Coop" if self._take_to_coop else
+                           "assistant" if self._take_to_assistant else
                            ("hands-free" if self.hands_free else ""))
         # Open the TLS connection while the user is still speaking so the
         # Haiku call after key-release starts on a warm connection (B1).
@@ -1166,8 +1167,8 @@ class Daemon:
             print("[wispr] take dropped: only %.2fs of audio (a stray tap, "
                   "not speech)" % (audio.size / SAMPLE_RATE), flush=True)
             self.indicator.hide()
-            if getattr(self, "_take_to_coop", False):
-                _coop_note("cancel")
+            if getattr(self, "_take_to_assistant", False):
+                _assistant_note("cancel")
             return
         target_app = self._target_app
         threading.Thread(target=self._process,
@@ -1215,7 +1216,7 @@ class Daemon:
     def _process(self, audio: np.ndarray, target_app=None,
                  incremental: "IncrementalTranscriber | None" = None) -> None:
         t0 = time.time()
-        to_coop = bool(getattr(self, "_take_to_coop", False))
+        to_assistant = bool(getattr(self, "_take_to_assistant", False))
         bundle = modes_mod.bundle_id_of(target_app)
         mode = modes_mod.mode_for(bundle, self.modes)
         try:
@@ -1355,14 +1356,15 @@ class Daemon:
             # Hold every clipboard restore until we know whether a
             # revision is going to run. A restore firing mid-revision is
             # half of what turned a failed revision into lost text.
-            if to_coop:
-                ok = _coop_note("hear", cleaned) if cleaned.strip() else False
+            if to_assistant:
+                ok = _assistant_note("hear", cleaned) if cleaned.strip() else False
                 if not ok:
-                    _coop_note("cancel")
+                    _assistant_note("cancel")
                 ms = int((time.time() - t0) * 1000)
-                self.indicator.set("coop" if ok else "error",
-                                   f"{len(cleaned.split())}w" if ok else "Coop isn't running")
-                self._record_update(rec_id, path="coop", latency_ms=ms)
+                self.indicator.set("assistant" if ok else "error",
+                                   f"{len(cleaned.split())}w" if ok
+                                   else f"{assistant_name()} isn't running")
+                self._record_update(rec_id, path="assistant", latency_ms=ms)
                 return
             _begin_revision_window()
             try:
@@ -1707,7 +1709,7 @@ class Daemon:
         Ctrl-click). That is a shortcut, not a dictation: throw away the
         recording the press opened, without transcribing or pasting, and
         make sure the coming key-up neither stops a hands-free session nor
-        counts as the first tap of a double-tap. (2026-10-13, Mac mini.)"""
+        counts as the first tap of a double-tap. (2026-10-13.)"""
         self._combo = True
         self._last_tap = 0.0
         if self.hands_free:
@@ -1716,8 +1718,8 @@ class Daemon:
         if self.recording:
             self._abandon_in_flight()
             self.indicator.hide()
-            if getattr(self, "_take_to_coop", False):
-                _coop_note("cancel")
+            if getattr(self, "_take_to_assistant", False):
+                _assistant_note("cancel")
 
     def _abandon_in_flight(self) -> None:
         """Drop any recording in progress so a rebuilt listener starts clean."""
@@ -1751,7 +1753,7 @@ class Daemon:
         import queue
 
         FN = Quartz.kCGEventFlagMaskSecondaryFn
-        # Right Control (2026-10-13, Mac mini) rides the same tap as Fn, so
+        # Right Control (2026-10-13) rides the same tap as Fn, so
         # it gets the same supervision and real event timestamps. The
         # device-dependent bit tells right from left Control; any key or
         # click while it is held makes it a shortcut, which cancels.
@@ -1762,20 +1764,20 @@ class Daemon:
         RIGHT_CTRL = HK in ("right_ctrl", "left_ctrl")   # = a Control key
         CTRL_KEYCODE = {"left_ctrl": 59, "right_ctrl": 62}.get(HK)
         CTRL_FLAG = Quartz.kCGEventFlagMaskControl
-        # 2026-10-13 (Ary): Fn / globe talks to Coop instead of typing — same
-        # mic, same transcription, a grey "Coop" pill, and the words go to Coop
+        # 2026-10-13: Fn / globe talks to the assistant instead of typing — same
+        # mic, same transcription, a grey pill with its name, and the words go to it
         # (the overlay answers out loud) rather than pasting. Right Control was
-        # tried first and never fired on his keyboard. Needs System Settings →
+        # tried first and never fired on some keyboards. Needs System Settings →
         # Keyboard → "Press 🌐 key to" = Do Nothing (it is, 10-13).
         FN_KEYCODE = 63
-        # The Mini's keyboard is a Logitech Pebble K380s: its Fn key never
+        # Some third-party keyboards (e.g. Logitech): the Fn key never
         # reaches macOS (the keyboard keeps it) and it has no Right Control,
-        # so Right Option is the Coop key there. Fn still works on Apple
+        # so Right Option is the assistant key there. Fn still works on Apple
         # keyboards. Option+key shortcuts cancel the take like Ctrl combos.
         ROPT_KEYCODE = 61
         seen_mods: set = set()
         OPT_FLAG = Quartz.kCGEventFlagMaskAlternate
-        COOP_FN = coop_key_enabled() and CTRL_KEYCODE is not None
+        ASSISTANT_FN = assistant_key_enabled() and CTRL_KEYCODE is not None
         active = [CTRL_KEYCODE]
         HOT_MASK = FN
         KEY_NAME = {"left_ctrl": "Left Control",
@@ -1835,10 +1837,10 @@ class Daemon:
                         kc = Quartz.CGEventGetIntegerValueField(
                             event, Quartz.kCGKeyboardEventKeycode)
                         flags = Quartz.CGEventGetFlags(event)
-                        if COOP_FN and kc == FN_KEYCODE:
-                            is_down = bool(flags & FN)       # Fn / globe = Coop (Apple keyboards)
-                        elif COOP_FN and kc == ROPT_KEYCODE:
-                            is_down = bool(flags & OPT_FLAG)  # Right Option = Coop (the Pebble)
+                        if ASSISTANT_FN and kc == FN_KEYCODE:
+                            is_down = bool(flags & FN)       # Fn / globe = assistant (Apple keyboards)
+                        elif ASSISTANT_FN and kc == ROPT_KEYCODE:
+                            is_down = bool(flags & OPT_FLAG)  # Right Option = assistant (third-party keyboards)
                         elif kc == CTRL_KEYCODE:
                             is_down = bool(flags & CTRL_FLAG)
                         else:
@@ -1850,9 +1852,9 @@ class Daemon:
                             return event  # the other key mid-take: ignore
                         if is_down and not down[0]:
                             active[0] = kc
-                            self._to_coop = kc in (FN_KEYCODE, ROPT_KEYCODE)
-                            if self._to_coop:
-                                print(f"[wispr] Coop key down ({'Fn' if kc == FN_KEYCODE else 'Right Option'})", flush=True)
+                            self._to_assistant = kc in (FN_KEYCODE, ROPT_KEYCODE)
+                            if self._to_assistant:
+                                print(f"[wispr] assistant key down ({'Fn' if kc == FN_KEYCODE else 'Right Option'})", flush=True)
                     else:
                         is_down = bool(Quartz.CGEventGetFlags(event) & HOT_MASK)
                     if is_down != down[0]:

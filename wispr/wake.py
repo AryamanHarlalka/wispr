@@ -25,7 +25,7 @@ assistant key.
 Config (all optional):
     [wake]
     enabled = true
-    phrases = ["hey coop"]          # what wakes it; add spelling variants
+    phrases = ["hey assistant"]     # what wakes it; add spelling variants
     sensitivity = 0.6               # 0..1, higher = easier to wake
     followup_s = 18                 # follow-up window after a reply
     endpoint_s = 0.9                # silence that ends a request
@@ -50,7 +50,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import WISPR_HOME, load_config
+from .config import WISPR_HOME, assistant_bundle, assistant_name, load_config
 
 SR = 16000
 CHUNK = 1600                      # 100 ms
@@ -63,7 +63,7 @@ AFTER_FIRE_S = 0.15               # speech this long after the fire counts as th
 ECHO_TAIL_S = 0.5                 # room tail after the assistant stops talking
 ANSWER_WAIT_S = 90.0              # give up waiting for the reply after this
 FALLBACK_SPOKE_S = 12.0
-SPEAKING_MAX_S = 45.0              # longest Coop reply before we assume the note was lost           # overlay without speaking/spoke notes: assume done after this
+SPEAKING_MAX_S = 45.0              # longest assistant reply before we assume the note was lost           # overlay without speaking/spoke notes: assume done after this
 CALL_POLL_S = 2.0
 REOPEN_GAP_S = 60.0               # never reopen the mic more often than this
 AGC_TARGET = 0.06                 # speech RMS the spotter hears best
@@ -83,7 +83,7 @@ def log(msg: str) -> None:
 @dataclass
 class WakeConfig:
     enabled: bool = False
-    phrases: list[str] = field(default_factory=lambda: ["hey coop"])
+    phrases: list[str] = field(default_factory=lambda: ["hey assistant"])
     sensitivity: float = 0.6
     followup_s: float = 18.0
     endpoint_s: float = 0.9
@@ -132,7 +132,7 @@ def load_wake_config() -> WakeConfig:
 
 def sound_key(word: str) -> str:
     """A crude sound-alike key: c/k/q merge, vowel runs collapse, y and w
-    count as vowels. coop/koop/coup/co-op -> kVp; cooper -> kVpVr;
+    count as vowels. kip/kipp/keep -> kVp; kipper -> kVpVr;
     cool -> kVl. Exact key match only, so the name's consonants matter."""
     w = re.sub(r"[^a-z]", "", word.lower())
     w = w.replace("ph", "f").replace("ck", "k")
@@ -150,7 +150,7 @@ def strip_wake(text: str, cfg: WakeConfig) -> tuple[bool, str]:
 
     Returns (found, rest-of-text). The name must appear within the first
     four words, preceded only by greeting/filler words; what follows it is
-    the request, kept verbatim ("Hey Coop, what's next" -> "what's next")."""
+    the request, kept verbatim ("Hey Kip, what's next" -> "what's next")."""
     names = {sound_key(p.split()[-1]) for p in cfg.phrases if p.split()}
     names |= {sound_key(a) for a in cfg.aliases}
     lead = {w for p in cfg.phrases for w in p.split()[:-1]} | FILLERS
@@ -220,7 +220,7 @@ class Machine:
                 and self.state in ("capture", "followup"))
 
     def strict(self) -> bool:
-        """Coop is talking: only a clear wake phrase may interrupt."""
+        """The assistant is talking: only a clear wake phrase may interrupt."""
         return self.speaking
 
     # -- mute inputs
@@ -261,7 +261,7 @@ class Machine:
         self.state, self.source = "capture", "wake"
         self.fire_t = self.cap_t = t
         self.speech_seen, self.last_speech = False, t
-        self.speaking = False           # `listen` stops Coop mid-word
+        self.speaking = False           # `listen` stops the assistant mid-word
         return [("listen",), ("start", "wake", PREROLL_WAKE_S)]
 
     # -- VAD (only fed when wants_vad())
@@ -284,7 +284,7 @@ class Machine:
     # -- clock
     def tick(self, t: float) -> list:
         # Never trust the overlay to say it finished: a missed `spoke` note
-        # left the spotter in its strict over-Coop mode for hours (10-14).
+        # left the spotter in its strict over-assistant mode for hours (10-14).
         if self.speaking and t - self.speaking_since >= SPEAKING_MAX_S:
             return self.spoke(t)
         if self.state == "capture":
@@ -294,7 +294,7 @@ class Machine:
                 return self._end()
             if not self.speech_seen and t - self.cap_t >= NO_SPEECH_S:
                 # a bare wake phrase and nothing after it: still transcribe
-                # the pre-roll, it may hold "hey coop what's next" said fast
+                # the pre-roll, it may hold "hey <name> what's next" said fast
                 return self._end()
         elif self.state == "followup" and t >= self.window_until:
             self.state = "idle"
@@ -342,7 +342,7 @@ class Machine:
             self.window_until = t + self.cfg.followup_s
         return []
 
-    def coop_key(self, t: float) -> list:
+    def assistant_key(self, t: float) -> list:
         """The assistant key was pressed (a `listen` we did not post)."""
         acts = []
         if self.paused:
@@ -528,7 +528,7 @@ class Listener:
         return sherpa_onnx.VoiceActivityDetector(c, buffer_size_in_seconds=40)
 
     # -- second detector: Whisper on utterance onsets
-    # The 3.3M spotter caught 1 of 2 real "Hey Coop"s from Ary at any
+    # The 3.3M spotter caught 1 of 2 real wake phrases from the owner at any
     # sensitivity (10-14 recording); base.en on the first ~2 s of each
     # utterance caught 2 of 2 in ~220 ms. Runs only on speech onsets after
     # a pause (music and steady talk cost nothing), only while idle.
@@ -539,7 +539,7 @@ class Listener:
         if hit is not None:
             with self._lock:
                 if self.m.state == "idle" and not (self.m.muted or self.m.paused or self.m.speaking):
-                    log(f"spotted WAKE (onset check: {hit[1]!r})")
+                    log(f"spotted WAKE (onset check: {_said(hit[1])})")
                     self._onset_text, self._onset_verified_at = hit[1], t
                     acts = self.m.keyword("wake", t)
                     pre = min(RING_CHUNKS * CHUNK / SR, t - hit[0] + 0.4)
@@ -585,7 +585,8 @@ class Listener:
             rms = float(np.sqrt(np.mean(clip * clip))) if clip.size else 0.0
             g = max(1.0, min(8.0, 0.08 / max(rms, 1e-4)))
             segs, _ = m.transcribe(np.clip(clip * g, -1, 1).astype(np.float32), language="en",
-                                   beam_size=1, vad_filter=False, initial_prompt="Hey Coop.",
+                                   beam_size=1, vad_filter=False,
+                                   initial_prompt=_name_prompt(self.cfg),
                                    condition_on_previous_text=False, without_timestamps=True)
             txt = " ".join(x.text.strip() for x in segs).strip()
             w = [x.lower() for x in _words(txt)]
@@ -712,10 +713,10 @@ class Listener:
 
     # -- notes
     def note(self, kind: str, text: str = "") -> bool:
-        from .daemon import _coop_note
+        from .daemon import _assistant_note
         if kind == "listen":
             self._listen_sent_at = time.time()
-        return _coop_note(kind, text, source="wake")
+        return _assistant_note(kind, text, source="wake")
 
     def on_note(self, kind: str, info: dict | None) -> None:
         t = time.time()
@@ -723,7 +724,7 @@ class Listener:
             if kind == "speaking":
                 acts = self.m.speaking_note(t)
                 if self._end_t and t - self._end_t < 120:
-                    log(f"latency: end of speech -> Coop answering {int((t - self._end_t) * 1000)} ms")
+                    log(f"latency: end of speech -> assistant answering {int((t - self._end_t) * 1000)} ms")
                     self._first_audio_pending = True
             elif kind == "spoke":
                 acts = self.m.spoke(t)
@@ -732,7 +733,7 @@ class Listener:
             elif kind == "listen":
                 if (info or {}).get("source") == "wake" or t - self._listen_sent_at < 0.3:
                     return
-                acts = self.m.coop_key(t)
+                acts = self.m.assistant_key(t)
                 self._clear_pause_file()
             else:
                 return
@@ -785,8 +786,8 @@ class Listener:
                 k = a[0]
                 if k == "listen":
                     self.note("listen")
-                    self.d.indicator.set_coop(True)
-                    self.d.indicator.set("listening", "Coop")
+                    self.d.indicator.set_assistant(True)
+                    self.d.indicator.set("listening", "assistant")
                 elif k == "cancel":
                     self.note("cancel")
                     self.d.indicator.hide()
@@ -811,25 +812,25 @@ class Listener:
                 log(f"action {a[0]} failed: {e.__class__.__name__}: {e}")
 
     def _process(self, audio: np.ndarray, source: str) -> None:
-        """Turn a capture into one request for Coop.
+        """Turn a capture into one request for the assistant.
 
         A real room has other voices in it (10-14: family talking in Hindi
-        while Ary spoke). Cloud STT then follows the loudest voice and the
+        while the owner spoke). Cloud STT then follows the loudest voice and the
         name disappears from the transcript. Order of trust for a wake:
         cloud transcript with the name -> English-only local model with the
-        name -> the onset check's own words (Ary's first ~2 s, already
-        verified) -> a bare wake: Coop says "Yes?" and listens."""
+        name -> the onset check's own words (the speaker's first ~2 s, already
+        verified) -> a bare wake: the assistant says "Yes?" and listens."""
         ok = False
         try:
             onset_text = self._onset_text if time.time() - self._onset_verified_at < 60 else ""
             self._onset_text, self._onset_verified_at = "", 0.0
-            text = transcribe_for_coop(self.d, audio)
+            text = transcribe_for_assistant(self.d, audio)
             found, rest = strip_wake(text, self.cfg)
-            log(f"heard ({source}, {audio.size / SR:.1f}s): {text!r}")
+            log(f"heard ({source}, {audio.size / SR:.1f}s): {_said(text)}")
             if source == "wake" and not found:
-                local = _local_text(audio)
+                local = _local_text(audio, self.cfg)
                 lf, lrest = strip_wake(local, self.cfg)
-                log(f"local check: {local!r}")
+                log(f"local check: {_said(local)}")
                 if lf:
                     found, rest = True, lrest
                 elif onset_text:
@@ -838,7 +839,7 @@ class Listener:
                     if not rest:
                         w = _words(onset_text)
                         rest = " ".join(w[2:]) if len(w) > 2 else ""
-                    log(f"using the onset words: {rest!r}")
+                    log(f"using the onset words: {_said(rest)}")
                 else:
                     self.stats["rejected"] += 1
                     log("no wake phrase in the transcript — dropped as a false wake")
@@ -852,10 +853,11 @@ class Listener:
             if rest:
                 ok = self.note("hear", rest)
                 self.stats["sent"] += ok
-                self.d.indicator.set("coop" if ok else "error",
-                                     f"{len(rest.split())}w" if ok else "Coop isn't running")
+                self.d.indicator.set("assistant" if ok else "error",
+                                     f"{len(rest.split())}w" if ok
+                                     else f"{assistant_name()} isn't running")
             elif found:
-                # "Hey Coop" and nothing else: answer, then the follow-up window listens
+                # the wake phrase and nothing else: answer, then the follow-up window listens
                 ok = self.note("say", "Yes?")
                 self.d.indicator.hide()
         except Exception as e:
@@ -947,7 +949,7 @@ class Listener:
                 want_vad = self.m.wants_vad()
                 if self._first_audio_pending and self.m.speaking and t - self._end_t < 120:
                     if float(np.sqrt(np.mean(chunk * chunk))) > 0.01:
-                        log(f"latency: end of speech -> Coop's voice in the room "
+                        log(f"latency: end of speech -> assistant's voice in the room "
                             f"{int((t - self._end_t) * 1000)} ms")
                         self._first_audio_pending = False
             self._run(acts)
@@ -978,7 +980,7 @@ class Listener:
                     k.reset_stream(s)
             with self._lock:
                 if hit:
-                    log(f"spotted {hit}{' (over Coop)' if strict else ''}")
+                    log(f"spotted {hit}{' (over the assistant)' if strict else ''}")
                     acts = self.m.keyword("resume" if hit == "RESUME" else "wake", t)
                     if hit == "RESUME" and acts:
                         self._clear_pause_file()
@@ -996,7 +998,7 @@ class Listener:
                 log(f"onset check: {e.__class__.__name__}: {e}")
 
 
-def transcribe_for_coop(daemon, audio: np.ndarray) -> str:  # noqa: ANN001
+def transcribe_for_assistant(daemon, audio: np.ndarray) -> str:  # noqa: ANN001
     """Same engines as an assistant-key take: cloud STT first with the local
     model decoding in parallel as the fallback, same vocabulary prompt, then
     the local rules cleanup (no LLM pass — the assistant is one already)."""
@@ -1035,14 +1037,29 @@ _LISTENER: Listener | None = None
 _ONSET_MODEL = None
 
 
-def _local_text(audio: np.ndarray) -> str:
+def _said(text: str) -> str:
+    """What a log line may say about speech. The listener hears the whole
+    room, so transcript text reaches the log only while the debug file
+    exists (`touch ~/.wispr/wake-debug`); otherwise just a word count."""
+    if DEBUG_FILE.exists():
+        return repr(text)
+    return f"<{len((text or '').split())} words>"
+
+
+def _name_prompt(cfg: WakeConfig) -> str:
+    """Bias the local model toward the configured wake phrase."""
+    first = cfg.phrases[0] if cfg.phrases else "hey assistant"
+    return first[:1].upper() + first[1:] + "."
+
+
+def _local_text(audio: np.ndarray, cfg: WakeConfig | None = None) -> str:
     """English-only local transcript (base.en), biased to the name."""
     try:
         rms = float(np.sqrt(np.mean(audio * audio))) if audio.size else 0.0
         g = max(1.0, min(8.0, 0.08 / max(rms, 1e-4)))
         segs, _ = _onset_model().transcribe(np.clip(audio * g, -1, 1).astype(np.float32),
                                             language="en", beam_size=1, vad_filter=True,
-                                            initial_prompt="Hey Coop.",
+                                            initial_prompt=_name_prompt(cfg or WakeConfig()),
                                             condition_on_previous_text=False)
         return " ".join(x.text.strip() for x in segs).strip()
     except Exception as e:
@@ -1070,10 +1087,15 @@ def listener() -> Listener | None:
     return _LISTENER
 
 
-def start(daemon, prefix: str = "com.aryaman.coop.overlay") -> None:  # noqa: ANN001
+def start(daemon, prefix: str | None = None) -> None:  # noqa: ANN001
     """Start the wake listener in the background if enabled. Never raises;
-    restarts the listener with backoff if it dies."""
+    restarts the listener with backoff if it dies. `prefix` is the assistant
+    overlay's bundle id ([assistant] bundle_id in ~/.wispr/config.toml)."""
     global _LISTENER
+    prefix = prefix or assistant_bundle()
+    if not prefix:
+        log("no assistant overlay set ([assistant] bundle_id); staying off")
+        return
     try:
         cfg = load_wake_config()
     except Exception as e:

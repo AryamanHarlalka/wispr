@@ -141,6 +141,7 @@ if (( USE_MLX )); then
 fi
 
 mkdir -p "$WISPR_HOME/logs"
+chmod 700 "$WISPR_HOME"   # transcripts, recordings and logs: owner only
 ok "Config home ready at $WISPR_HOME"
 
 # ── 2b. Build Wispr.app ───────────────────────────────────────────────────
@@ -263,7 +264,7 @@ launchctl unload  "$PLIST_DST"      2>/dev/null || true
 # path, so both are passed explicitly.
 PYHOME="$("$PY" -c 'import sys; print(sys.base_prefix)')"
 # Pin the interpreter to Wispr's own copy (2026-10-23). It used to point
-# at whatever Python built the venv (python.org framework, then a Hermes
+# at whatever Python built the venv (python.org framework, then another
 # tool dir); when that was upgraded or moved, Wispr died at boot with
 # "No module named 'encodings'". Nothing else may own Wispr's runtime.
 case "$PYHOME" in

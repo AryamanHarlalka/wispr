@@ -1,4 +1,4 @@
-"""Right Control as the hotkey (Mac mini, 2026-10-13).
+"""Right Control as the hotkey (2026-10-13).
 
 Right Control is also a modifier, so Ctrl+key shortcuts must keep working:
 any key or click while it is held turns the press into a shortcut, which

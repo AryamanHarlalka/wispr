@@ -36,10 +36,22 @@ def _token() -> str:
         return ""
 
 
+def _is_loopback(url: str) -> bool:
+    """The token is a local secret: it only ever goes to voiced on this machine."""
+    from urllib.parse import urlsplit
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return host in ("127.0.0.1", "localhost", "::1")
+
+
 def _post(path: str, body: bytes, content_type: str, timeout: float,
           auth: bool = False) -> dict:
     headers = {"Content-Type": content_type, "X-Sample-Rate": "16000"}
     if auth:
+        if not _is_loopback(URL):
+            raise EngineUnavailable("refusing to send the voiced token to a non-local VOICED_URL")
         headers["Authorization"] = f"Bearer {_token()}"
     req = urllib.request.Request(URL + path, data=body, method="POST", headers=headers)
     try:

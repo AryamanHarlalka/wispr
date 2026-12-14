@@ -1,6 +1,6 @@
 """On-device voice engine as Wispr's primary speech path (2026-11-05).
 
-`voiced` (~/code/voice-engine) keeps Parakeet-family models warm on the Neural
+`voiced` (the local voice-engine service) keeps Parakeet-family models warm on the Neural
 Engine and answers on 127.0.0.1:8178. Dictation uses its `dictation` profile
 (Bark 3.0 Clean: drops fillers, false starts and stutters in the model itself).
 
