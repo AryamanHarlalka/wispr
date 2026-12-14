@@ -3,6 +3,8 @@
 Local voice dictation for macOS. Hold **Right Option**, speak, release — clean
 text appears wherever your cursor is. Works in any app.
 
+<!-- Screenshot slot: add docs/screenshot.png (or a GIF of the main flow) and link it here. -->
+
 Your voice never leaves your Mac. Transcription runs entirely on your own
 hardware, so there's no subscription, no per-word cost, and nothing to trust.
 
@@ -303,3 +305,7 @@ Quiet takes are lifted toward −3 dBFS (gain capped at +24 dB) before upload.
 The newest 150 takes are kept as WAVs in `~/.wispr/audio/` (local only) so
 model changes can be measured on real speech. Every history record carries
 `stt` (`cloud:…` or `local`) and `stt_note`.
+
+## Contributing
+
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and report security problems as described in [SECURITY.md](SECURITY.md).
